@@ -1,0 +1,32 @@
+{
+  "frameRate": {
+    "numerator": 24000,
+    "denominator": 1001
+  },
+  "cues": [
+    {
+      "id": "New set",
+      "track": "Floor",
+      "startFrame": 96,
+      "endFrame": 120
+    },
+    {
+      "id": "Move mark",
+      "track": "Floor",
+      "startFrame": 0,
+      "endFrame": 72
+    },
+    {
+      "id": "Cross exit",
+      "track": "Floor",
+      "startFrame": 48,
+      "endFrame": 96
+    },
+    {
+      "id": "Score pulse",
+      "track": "Sound",
+      "startFrame": 48,
+      "endFrame": 108
+    }
+  ]
+}
