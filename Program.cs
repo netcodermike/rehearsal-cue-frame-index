@@ -5,6 +5,8 @@ try
     if (args.Length is < 1 or > 2 || args.Length == 2 && args[1] != "--summary")
         throw new ArgumentException("Usage: dotnet App.dll input.json [--summary]");
     string path = Path.GetFullPath(args[0]);
+    if (Directory.Exists(path))
+        throw new ArgumentException("The input path must identify a JSON file.");
     using var data = JsonDocument.Parse(File.ReadAllText(path));
     var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     object report = Analyze(data.RootElement);
@@ -22,7 +24,7 @@ try
 }
 catch (Exception error) when (error is IOException or JsonException or FormatException
                                or ArgumentException or InvalidOperationException
-                               or KeyNotFoundException or ArithmeticException)
+                               or KeyNotFoundException or ArithmeticException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(error.Message);
     return 2;
@@ -62,11 +64,21 @@ static object Analyze(JsonElement input)
     }
 
     var conflicts = new List<object>();
+    var gaps = new List<object>();
     var affected = new HashSet<string>(StringComparer.Ordinal);
     foreach (var track in cues.GroupBy(cue => cue.Track, StringComparer.Ordinal))
     {
         Cue[] sequence = track.OrderBy(cue => cue.Start).ThenBy(cue => cue.End)
             .ThenBy(cue => cue.Id, StringComparer.Ordinal).ToArray();
+        long coveredUntil = sequence[0].End;
+        foreach (Cue cue in sequence.Skip(1))
+        {
+            if (cue.Start > coveredUntil)
+                gaps.Add(new { Track = track.Key, StartFrame = coveredUntil, EndFrame = cue.Start,
+                    Frames = cue.Start - coveredUntil, Start = At(coveredUntil), End = At(cue.Start),
+                    Duration = At(cue.Start - coveredUntil) });
+            coveredUntil = Math.Max(coveredUntil, cue.End);
+        }
         for (int left = 0; left < sequence.Length; left++)
         {
             Cue first = sequence[left];
@@ -84,7 +96,8 @@ static object Analyze(JsonElement input)
     var index = cues.OrderBy(cue => cue.Start).ThenBy(cue => cue.Id, StringComparer.Ordinal)
         .Select(cue => new { cue.Id, cue.Track, StartFrame = cue.Start, EndFrame = cue.End, Start = At(cue.Start),
             End = At(cue.End), Duration = At(cue.End - cue.Start), Overlaps = affected.Contains(cue.Id) });
-    return new { FrameRate = new { Numerator = numerator, Denominator = denominator }, Cues = index, Conflicts = conflicts };
+    return new { FrameRate = new { Numerator = numerator, Denominator = denominator }, Cues = index,
+        Conflicts = conflicts, Gaps = gaps };
 }
 
 static string AsElapsed(long frame, int numerator, int denominator)
@@ -104,6 +117,8 @@ static IEnumerable<string> Summary(JsonElement report)
     }
     foreach (JsonElement row in report.GetProperty("conflicts").EnumerateArray())
         yield return $"{row.GetProperty("track")} | {row.GetProperty("first")} / {row.GetProperty("second")} share {row.GetProperty("frames")} frames";
+    foreach (JsonElement row in report.GetProperty("gaps").EnumerateArray())
+        yield return $"{row.GetProperty("track")} | {row.GetProperty("start")} - {row.GetProperty("end")} | open for {row.GetProperty("frames")} frames";
 }
 
 record Cue(string Id, string Track, long Start, long End);
